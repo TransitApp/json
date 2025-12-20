@@ -4926,6 +4926,12 @@ void get_arithmetic_value(const BasicJsonType& j, ArithmeticType& val)
         }
 
         case value_t::null:
+#ifdef JSON_ALLOW_NON_FINITE
+            if constexpr (std::is_floating_point_v<ArithmeticType>) {
+                val = std::numeric_limits<ArithmeticType>::signaling_NaN();
+                break;
+            }
+#endif // JSON_ALLOW_NON_FINITE
         case value_t::object:
         case value_t::array:
         case value_t::string:
@@ -13199,14 +13205,14 @@ class parser
                     case token_type::value_float:
                     {
                         const auto res = m_lexer.get_number_float();
-
+#ifndef JSON_ALLOW_NON_FINITE
                         if (JSON_HEDLEY_UNLIKELY(!std::isfinite(res)))
                         {
                             return sax->parse_error(m_lexer.get_position(),
                                                     m_lexer.get_token_string(),
                                                     out_of_range::create(406, concat("number overflow parsing '", m_lexer.get_token_string(), '\''), nullptr));
                         }
-
+#endif // !JSON_ALLOW_NON_FINITE
                         if (JSON_HEDLEY_UNLIKELY(!sax->number_float(res, m_lexer.get_string())))
                         {
                             return false;
@@ -19627,7 +19633,23 @@ class serializer
         // NaN / inf
         if (!std::isfinite(x))
         {
+#ifdef JSON_ALLOW_NON_FINITE
+            //  output NaN as null, inf as a very large number and -inf as a very small number
+            if (std::isnan(x))
+            {
+                o->write_characters("null", 4);
+            }
+            else if (x > 0)
+            {
+                o->write_characters("1e500", 5);
+            }
+            else
+            {
+                o->write_characters("-1e500", 6);
+            }
+#else
             o->write_characters("null", 4);
+#endif // JSON_ALLOW_NON_FINITE
             return;
         }
 
