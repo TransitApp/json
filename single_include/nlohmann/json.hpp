@@ -7319,8 +7319,8 @@ class lexer : public lexer_base<BasicJsonType>
             }
             else
             {
-                error_message = "invalid string: ill-formed UTF-8 byte";
-                return false;
+                // Accept ill-formed UTF-8 bytes (e.g. Latin-1 encoded strings)
+                add(current);
             }
         }
 
@@ -7919,10 +7919,11 @@ class lexer : public lexer_base<BasicJsonType>
                 }
 
                 // the remaining bytes (80..C1 and F5..FF) are ill-formed
+                // Accept ill-formed UTF-8 bytes (e.g. Latin-1 encoded strings)
                 default:
                 {
-                    error_message = "invalid string: ill-formed UTF-8 byte";
-                    return token_type::parse_error;
+                    add(current);
+                    break;
                 }
             }
         }
@@ -22397,11 +22398,18 @@ class basic_json // NOLINT(cppcoreguidelines-special-member-functions,hicpp-spec
         // value only works for objects
         if (JSON_HEDLEY_LIKELY(is_object()))
         {
-            // If 'key' is found, return its value. Otherwise, return `default_value'.
+            // If 'key' is found and convertible, return its value. Otherwise, return `default_value'.
             const auto it = find(key);
-            if (it != end())
+            if (it != end() && !it->is_null())
             {
-                return it->template get<ValueType>();
+                JSON_TRY
+                {
+                    return it->template get<ValueType>();
+                }
+                JSON_INTERNAL_CATCH (type_error&)
+                {
+                    return default_value;
+                }
             }
 
             return default_value;
@@ -22422,11 +22430,18 @@ class basic_json // NOLINT(cppcoreguidelines-special-member-functions,hicpp-spec
         // value only works for objects
         if (JSON_HEDLEY_LIKELY(is_object()))
         {
-            // If 'key' is found, return its value. Otherwise, return `default_value'.
+            // If 'key' is found and convertible, return its value. Otherwise, return `default_value'.
             const auto it = find(key);
-            if (it != end())
+            if (it != end() && !it->is_null())
             {
-                return it->template get<ReturnType>();
+                JSON_TRY
+                {
+                    return it->template get<ReturnType>();
+                }
+                JSON_INTERNAL_CATCH (type_error&)
+                {
+                    return std::forward<ValueType>(default_value);
+                }
             }
 
             return std::forward<ValueType>(default_value);
@@ -22448,11 +22463,18 @@ class basic_json // NOLINT(cppcoreguidelines-special-member-functions,hicpp-spec
         // value only works for objects
         if (JSON_HEDLEY_LIKELY(is_object()))
         {
-            // If 'key' is found, return its value. Otherwise, return `default_value'.
+            // If 'key' is found and convertible, return its value. Otherwise, return `default_value'.
             const auto it = find(std::forward<KeyType>(key));
-            if (it != end())
+            if (it != end() && !it->is_null())
             {
-                return it->template get<ValueType>();
+                JSON_TRY
+                {
+                    return it->template get<ValueType>();
+                }
+                JSON_INTERNAL_CATCH (type_error&)
+                {
+                    return default_value;
+                }
             }
 
             return default_value;
@@ -22475,11 +22497,18 @@ class basic_json // NOLINT(cppcoreguidelines-special-member-functions,hicpp-spec
         // value only works for objects
         if (JSON_HEDLEY_LIKELY(is_object()))
         {
-            // If 'key' is found, return its value. Otherwise, return `default_value'.
+            // If 'key' is found and convertible, return its value. Otherwise, return `default_value'.
             const auto it = find(std::forward<KeyType>(key));
-            if (it != end())
+            if (it != end() && !it->is_null())
             {
-                return it->template get<ReturnType>();
+                JSON_TRY
+                {
+                    return it->template get<ReturnType>();
+                }
+                JSON_INTERNAL_CATCH (type_error&)
+                {
+                    return std::forward<ValueType>(default_value);
+                }
             }
 
             return std::forward<ValueType>(default_value);
@@ -22498,11 +22527,16 @@ class basic_json // NOLINT(cppcoreguidelines-special-member-functions,hicpp-spec
         // value only works for objects
         if (JSON_HEDLEY_LIKELY(is_object()))
         {
-            // If the pointer resolves to a value, return it. Otherwise, return
+            // If the pointer resolves to a non-null value, return it. Otherwise, return
             // 'default_value'.
             JSON_TRY
             {
-                return ptr.get_checked(this).template get<ValueType>();
+                const auto& resolved = ptr.get_checked(this);
+                if (resolved.is_null())
+                {
+                    return default_value;
+                }
+                return resolved.template get<ValueType>();
             }
             JSON_INTERNAL_CATCH (out_of_range&)
             {
@@ -22524,11 +22558,16 @@ class basic_json // NOLINT(cppcoreguidelines-special-member-functions,hicpp-spec
         // value only works for objects
         if (JSON_HEDLEY_LIKELY(is_object()))
         {
-            // If the pointer resolves to a value, return it. Otherwise, return
+            // If the pointer resolves to a non-null value, return it. Otherwise, return
             // 'default_value'.
             JSON_TRY
             {
-                return ptr.get_checked(this).template get<ReturnType>();
+                const auto& resolved = ptr.get_checked(this);
+                if (resolved.is_null())
+                {
+                    return std::forward<ValueType>(default_value);
+                }
+                return resolved.template get<ReturnType>();
             }
             JSON_INTERNAL_CATCH (out_of_range&)
             {
@@ -23579,6 +23618,11 @@ class basic_json // NOLINT(cppcoreguidelines-special-member-functions,hicpp-spec
     /// @sa https://json.nlohmann.me/api/basic_json/update/
     void update(const_reference j, bool merge_objects = false)
     {
+        // if source is null, there's nothing to update from
+        if (j.is_null())
+        {
+            return;
+        }
         update(j.begin(), j.end(), merge_objects);
     }
 
